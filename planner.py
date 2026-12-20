@@ -22,6 +22,13 @@ _ARRIVE_R: float = 1.0
 _STOP_R: float = 0.2
 _PLAN_END_EPS: float = 0.05
 _PED_CELL: float = 0.25
+_FRONT_ANGLES = np.deg2rad(0.25 * np.arange(-_SCAN_BEAMS // 2, _SCAN_BEAMS // 2))
+
+
+def _scan_at(canonical: np.ndarray, angles: np.ndarray) -> list[float]:
+    """Nearest rays of a heading-first full-circle scan at `angles` from the heading (rad)."""
+    rays = np.rint(angles * canonical.size / (2.0 * np.pi)).astype(int) % canonical.size
+    return canonical[rays].tolist()
 
 
 def ped_velocity_map(
@@ -78,9 +85,7 @@ def step(features: dict) -> list[float]:
 
     scan_raw = features.get("laser_scan")
     if scan_raw is not None and len(scan_raw) > 0:
-        # canonical scan is heading-first, the policy expects the heading at len/2
-        canonical = np.asarray(scan_raw, dtype=np.float32)
-        current_scan = np.roll(canonical, canonical.size // 2).tolist()
+        current_scan = _scan_at(np.asarray(scan_raw, dtype=np.float32), _FRONT_ANGLES)
     else:
         current_scan = [_RANGE_LIMIT] * _SCAN_BEAMS
 
@@ -119,7 +124,7 @@ def step(features: dict) -> list[float]:
         vx = float(np.clip(0.5 * dist, 0.0, 0.3) * max(0.0, np.cos(angle)))
         n = len(current_scan)
         if (
-            min(current_scan[int(n / 2 - n / 9) : int(n / 2 + n / 9)] or [_RANGE_LIMIT])
+            min(current_scan[int(n / 2 - 2 * n / 9) : int(n / 2 + 2 * n / 9)] or [_RANGE_LIMIT])
             <= 0.45
         ):
             vx = 0.0
