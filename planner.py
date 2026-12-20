@@ -17,7 +17,7 @@ _VX_LIMIT: float = 0.5
 _WZ_LIMIT: float = 0.7
 _SCAN_BEAMS: int = 720
 _SCAN_HISTORY_LEN: int = 10
-_GOAL_MAX_DIST: float = 2.0
+_SUBGOAL_DIST: float = 1.0
 _GOAL_TOLERANCE: float = 1.0
 _PED_CELL: float = 0.25
 _FRONT_ANGLES = np.deg2rad(0.25 * np.arange(-_SCAN_BEAMS // 2, _SCAN_BEAMS // 2))
@@ -102,11 +102,10 @@ def step(features: dict) -> list[float]:
         dx = float(goal_pose[0] - robot_pose[0])
         dy = float(goal_pose[1] - robot_pose[1])
         theta = float(robot_pose[2])
-        dist = float(np.hypot(dx, dy))
         angle = (np.arctan2(dy, dx) - theta + np.pi) % (2 * np.pi) - np.pi
         sub_goal_rf = (
-            float(np.cos(angle) * min(dist, _GOAL_MAX_DIST)),
-            float(np.sin(angle) * min(dist, _GOAL_MAX_DIST)),
+            float(np.cos(angle) * _SUBGOAL_DIST),
+            float(np.sin(angle) * _SUBGOAL_DIST),
         )
 
     sub_goal = [sub_goal_rf[0], sub_goal_rf[1]] if sub_goal_rf is not None else [0.0, 0.0]
