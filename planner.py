@@ -17,11 +17,16 @@ _VX_LIMIT: float = 0.5
 _WZ_LIMIT: float = 0.7
 _SCAN_BEAMS: int = 720
 _SCAN_HISTORY_LEN: int = 10
-_GOAL_MAX_DIST: float = 2.0
-_ARRIVE_R: float = 1.0
-_STOP_R: float = 0.2
-_PLAN_END_EPS: float = 0.05
+_SUBGOAL_DIST: float = 1.0
+_GOAL_TOLERANCE: float = 1.0
 _PED_CELL: float = 0.25
+_FRONT_ANGLES = np.deg2rad(0.25 * np.arange(-_SCAN_BEAMS // 2, _SCAN_BEAMS // 2))
+
+
+def _scan_at(canonical: np.ndarray, angles: np.ndarray) -> list[float]:
+    """Nearest rays of a heading-first full-circle scan at `angles` from the heading (rad)."""
+    rays = np.rint(angles * canonical.size / (2.0 * np.pi)).astype(int) % canonical.size
+    return canonical[rays].tolist()
 
 
 def ped_velocity_map(
@@ -62,14 +67,14 @@ def _get_policy() -> DrlVoPolicy:
 _scan_history_buffer: list[list[float]] = []
 
 
-def _at_plan_end(goal_pose: np.ndarray, plan: np.ndarray | None) -> bool:
-    """True when the subgoal is the last plan point, or no plan exists and the subgoal is the goal itself."""
-    if plan is None or len(plan) == 0:
-        return True
-    return (
-        float(np.hypot(goal_pose[0] - plan[-1][0], goal_pose[1] - plan[-1][1]))
-        < _PLAN_END_EPS
-    )
+def _goal_reached(robot_pose, goal_pose, plan) -> bool:
+    """True within the authors' goal-checker tolerance of the final goal, the plan end."""
+    if robot_pose is None or len(robot_pose) < 2:
+        return False
+    final = goal_pose if plan is None or len(plan) == 0 else plan[-1]
+    if final is None or len(final) < 2:
+        return False
+    return float(np.hypot(final[0] - robot_pose[0], final[1] - robot_pose[1])) <= _GOAL_TOLERANCE
 
 
 def step(features: dict) -> list[float]:
@@ -78,9 +83,7 @@ def step(features: dict) -> list[float]:
 
     scan_raw = features.get("laser_scan")
     if scan_raw is not None and len(scan_raw) > 0:
-        # canonical scan is heading-first, the policy expects the heading at len/2
-        canonical = np.asarray(scan_raw, dtype=np.float32)
-        current_scan = np.roll(canonical, canonical.size // 2).tolist()
+        current_scan = _scan_at(np.asarray(scan_raw, dtype=np.float32), _FRONT_ANGLES)
     else:
         current_scan = [_RANGE_LIMIT] * _SCAN_BEAMS
 
@@ -99,31 +102,16 @@ def step(features: dict) -> list[float]:
         dx = float(goal_pose[0] - robot_pose[0])
         dy = float(goal_pose[1] - robot_pose[1])
         theta = float(robot_pose[2])
-        dist = float(np.hypot(dx, dy))
         angle = (np.arctan2(dy, dx) - theta + np.pi) % (2 * np.pi) - np.pi
         sub_goal_rf = (
-            float(np.cos(angle) * min(dist, _GOAL_MAX_DIST)),
-            float(np.sin(angle) * min(dist, _GOAL_MAX_DIST)),
+            float(np.cos(angle) * _SUBGOAL_DIST),
+            float(np.sin(angle) * _SUBGOAL_DIST),
         )
 
     sub_goal = [sub_goal_rf[0], sub_goal_rf[1]] if sub_goal_rf is not None else [0.0, 0.0]
 
-    if (
-        sub_goal_rf is not None
-        and dist <= _ARRIVE_R
-        and _at_plan_end(goal_pose, features.get("global_plan"))
-    ):
-        if dist <= _STOP_R:
-            return [0.0, 0.0]
-        wz = float(np.clip(1.5 * angle, -_WZ_LIMIT, _WZ_LIMIT))
-        vx = float(np.clip(0.5 * dist, 0.0, 0.3) * max(0.0, np.cos(angle)))
-        n = len(current_scan)
-        if (
-            min(current_scan[int(n / 2 - n / 9) : int(n / 2 + n / 9)] or [_RANGE_LIMIT])
-            <= 0.45
-        ):
-            vx = 0.0
-        return [vx, wz]
+    if _goal_reached(robot_pose, goal_pose, features.get("global_plan")):
+        return [0.0, 0.0]
 
     vx, wz = policy.compute_velocity_commands(
         scan_history=scan_history,

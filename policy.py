@@ -296,7 +296,7 @@ class DrlVoPolicy:
         scan_map = 2.0 * (scan_map - 0.0) / (self.range_limit - 0.0) + (-1.0)
 
         goal_arr = np.array(sub_goal, dtype=np.float32)
-        goal_scaled = 2.0 * (goal_arr - (-2.0)) / (2.0 - (-2.0)) + (-1.0)
+        goal_scaled = goal_arr
 
         observation = np.concatenate((ped_map, scan_map, goal_scaled), axis=None)
         action, _ = self.model.predict(observation, deterministic=True)
