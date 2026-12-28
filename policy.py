@@ -8,11 +8,10 @@ from __future__ import annotations
 
 import sys
 
-import gym
 import numpy as np
-import numpy.matlib
 import torch
 import torch.nn as nn
+from gymnasium import spaces
 from stable_baselines3 import PPO
 from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
 
@@ -81,7 +80,7 @@ class CustomCNN(BaseFeaturesExtractor):
     """ResNet-based feature extractor for DRL-VO observations."""
 
     def __init__(
-        self, observation_space: gym.spaces.Box, features_dim: int = 256
+        self, observation_space: spaces.Box, features_dim: int = 256
     ) -> None:
         super().__init__(observation_space, features_dim)
 
@@ -232,6 +231,13 @@ class CustomCNN(BaseFeaturesExtractor):
         return self.linear_fc(fc_in)
 
 
+_CUSTOM_OBJECTS = {
+    "observation_space": spaces.Box(low=-1.0, high=1.0, shape=(19202,), dtype=np.float32),
+    "action_space": spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32),
+    "lr_schedule": lambda _: 5e-5,
+    "clip_range": lambda _: 0.2,
+}
+
 _POLICY_KWARGS = dict(
     features_extractor_class=CustomCNN,
     features_extractor_kwargs=dict(features_dim=256),
@@ -251,7 +257,7 @@ class DrlVoPolicy:
         self.range_limit = range_limit
         self.vx_limit = vx_limit
         self.wz_limit = wz_limit
-        self.model = PPO.load(weights_path, device="cpu")
+        self.model = PPO.load(weights_path, device="cpu", custom_objects=_CUSTOM_OBJECTS)
 
     def compute_velocity_commands(
         self,
@@ -292,7 +298,7 @@ class DrlVoPolicy:
                     )
 
         scan_avg = scan_avg.reshape(1600)
-        scan_map = np.matlib.repmat(scan_avg, 1, 4).reshape(6400)
+        scan_map = np.tile(scan_avg, 4)
         scan_map = 2.0 * (scan_map - 0.0) / (self.range_limit - 0.0) + (-1.0)
 
         goal_arr = np.array(sub_goal, dtype=np.float32)
