@@ -65,13 +65,16 @@ def _get_policy() -> DrlVoPolicy:
 
 
 _scan_history_buffer: list[list[float]] = []
+_goal: tuple[float, float] | None = None
 
 
 def _goal_reached(robot_pose, goal_pose, plan) -> bool:
-    """True within the authors' goal-checker tolerance of the final goal, the plan end."""
+    """True within the authors' goal-checker tolerance of the episode's goal, of the plan end without one."""
     if robot_pose is None or len(robot_pose) < 2:
         return False
-    final = goal_pose if plan is None or len(plan) == 0 else plan[-1]
+    final = _goal
+    if final is None:
+        final = goal_pose if plan is None or len(plan) == 0 else plan[-1]
     if final is None or len(final) < 2:
         return False
     return float(np.hypot(final[0] - robot_pose[0], final[1] - robot_pose[1])) <= _GOAL_TOLERANCE
@@ -123,11 +126,12 @@ def step(features: dict) -> list[float]:
 
 
 def on_reset(episode_id: str, initial_state: dict | None) -> None:
-    global _policy
-    _policy = None
+    global _goal
+    goal = None if initial_state is None else initial_state["goal_pose"]
+    _goal = None if goal is None else (float(goal["x"]), float(goal["y"]))
     _scan_history_buffer.clear()
 
 
 if __name__ == "__main__":
     manifest = load_manifest(pathlib.Path(__file__).parent / "planner.yaml")
-    main_loop(step, manifest=manifest)
+    main_loop(step, manifest=manifest, on_reset=on_reset)
